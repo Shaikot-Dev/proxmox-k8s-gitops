@@ -1,0 +1,79 @@
+# =============================================================================
+# Gitea Actions CI workflow
+# =============================================================================
+# Triggered on every push. Builds Docker image, scans with Trivy, pushes
+# to Harbor, and updates the k8s-manifests repo with the new image tag.
+# ArgoCD picks up the manifest change and deploys to the cluster.
+#
+# Runner: act_runner on cicd-vm (192.168.0.16) in host mode
+# Average runtime: 90 seconds end-to-end
+# =============================================================================
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: 192.168.0.15
+  IMAGE_NAME: library/my-app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set image tag from commit SHA
+        id: tag
+        run: echo "tag=${{ gitea.sha }}" >> $GITHUB_OUTPUT
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }} \
+            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest \
+            .
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
+          exit-code: '1'             # fail the build if CRITICAL CVEs found
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+
+      - name: Login to Harbor
+        run: |
+          echo "${{ secrets.HARBOR_PASSWORD }}" | docker login ${{ env.REGISTRY }} \
+            --username ${{ secrets.HARBOR_USERNAME }} \
+            --password-stdin
+
+      - name: Push to Harbor
+        run: |
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+
+      - name: Update K8s manifest with new image tag
+        run: |
+          # Clone the manifests repo
+          git clone http://${{ secrets.GITEA_USER }}:${{ secrets.GITEA_TOKEN }}@192.168.0.9:3000/gitea/k8s-manifests.git
+          cd k8s-manifests
+
+          # Update the image tag in dev environment
+          sed -i "s|image: .*${{ env.IMAGE_NAME }}.*|image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}|g" \
+            apps/my-app/dev/deployment.yaml
+
+          # Commit and push
+          git config user.email "ci-bot@homelab.local"
+          git config user.name "CI Bot"
+          git add .
+          git commit -m "ci: bump my-app to ${{ steps.tag.outputs.tag }}"
+          git push
+
+          # ArgoCD will detect this push and reconcile within 30 seconds

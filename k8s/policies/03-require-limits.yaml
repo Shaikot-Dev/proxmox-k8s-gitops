@@ -1,0 +1,46 @@
+# =============================================================================
+# Kyverno policy: Require resource limits
+# =============================================================================
+# Blocks pods that don't define CPU and memory limits.
+# Without limits, a single bad pod can OOM a worker node and bring down
+# everything else on it. Requiring limits is a hard prerequisite for
+# any multi-tenant cluster.
+#
+# Scope: dev, staging, prod namespaces only.
+# =============================================================================
+
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require Resource Limits
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >-
+      Every container must define CPU and memory limits in its resources
+      specification. This prevents resource exhaustion attacks and ensures
+      the K8s scheduler has accurate placement information.
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: validate-resources
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - dev
+                - staging
+                - prod
+      validate:
+        message: "All containers must define CPU and memory limits."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  limits:
+                    memory: "?*"
+                    cpu: "?*"

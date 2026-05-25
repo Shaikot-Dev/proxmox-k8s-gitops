@@ -1,0 +1,39 @@
+# =============================================================================
+# act_runner configuration for cicd-vm
+# =============================================================================
+# This is the config that runs the Gitea Actions runner in host mode.
+# Host mode runs jobs directly on the cicd-vm OS (vs in a Docker container)
+# because we hit upstream bugs with the container mode + Docker socket bind.
+#
+# The runner has docker-cli + node + git pre-installed on the VM so that
+# actions/checkout@v3 and docker build commands work natively.
+# =============================================================================
+
+log:
+  level: info
+
+runner:
+  file: .runner
+  capacity: 1                # 1 concurrent job — fine for homelab scale
+  timeout: 3h
+  insecure: false
+  fetch_timeout: 5s
+  fetch_interval: 2s
+  labels:
+    - "ubuntu-latest:host"   # run jobs on the VM directly, not in Docker
+
+cache:
+  enabled: true
+  dir: ""                    # default: $HOME/.cache/actcache
+
+container:
+  network: ""
+  privileged: false
+  options: ""
+  workdir_parent: ""
+  valid_volumes: []
+  docker_host: "unix:///var/run/docker.sock"
+  force_pull: false
+
+host:
+  workdir_parent: ""

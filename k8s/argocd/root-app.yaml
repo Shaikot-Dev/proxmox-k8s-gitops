@@ -1,0 +1,43 @@
+# =============================================================================
+# ArgoCD root Application — points at the k8s-manifests Gitea repo
+# =============================================================================
+# This is the entry point for GitOps. ArgoCD watches this repo for any
+# changes and reconciles cluster state to match what's in Git.
+#
+# The "app of apps" pattern: this root app deploys child apps (one per
+# component), so you can add new components by simply committing to Git.
+# =============================================================================
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  source:
+    repoURL: http://192.168.0.9:3000/gitea/k8s-manifests
+    targetRevision: main
+    path: applications
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+
+  syncPolicy:
+    automated:
+      prune: true       # delete resources removed from Git
+      selfHeal: true    # revert manual changes
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

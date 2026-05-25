@@ -1,0 +1,42 @@
+# =============================================================================
+# Kyverno policy: Require images from Harbor only
+# =============================================================================
+# Blocks pods that try to pull from any registry other than our internal
+# Harbor at 192.168.0.15. This enforces supply-chain controls:
+# every image must have been scanned by Trivy in Harbor before deployment.
+#
+# Scope: dev, staging, prod namespaces only.
+# =============================================================================
+
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-harbor-registry
+  annotations:
+    policies.kyverno.io/title: Harbor-Only Images
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      All container images in application namespaces must be pulled from
+      Harbor at 192.168.0.15. This ensures every image has gone through
+      our Trivy CVE scanning before deployment.
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: check-image-registry
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - dev
+                - staging
+                - prod
+      validate:
+        message: "Images must be pulled from Harbor (192.168.0.15/*)."
+        pattern:
+          spec:
+            containers:
+              - image: "192.168.0.15/*"
